@@ -1,24 +1,17 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import { 
-  ResponsiveContainer, 
-  BarChart, 
-  Bar, 
-  ComposedChart, 
-  Line, 
-  XAxis, 
-  YAxis, 
-  CartesianGrid, 
-  Tooltip, 
-  Legend 
+import {
+  ResponsiveContainer,
+  BarChart,
+  Bar,
+  ComposedChart,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  Legend,
+  Cell
 } from 'recharts';
-import { 
-  Cpu, 
-  TrendingUp, 
-  Activity, 
-  Layers, 
-  CheckCircle2, 
-  AlertTriangle 
-} from 'lucide-react';
+import { Cpu, TrendingUp, Activity, Layers } from 'lucide-react';
 import StandardFilterBar from '../../components/StandardFilterBar';
 import StatCard from '../../components/StatCard';
 import { exportToXLSX } from '../../utils/exportExcel';
@@ -30,9 +23,10 @@ export default function SAProductionReport() {
   const filterOptions = useFilterOptions();
 
   const [activeLine, setActiveLine] = useState('All');
-  const [subAssemblyLine, setSubAssemblyLine] = useState('Cylinder Head');
+  const [subAssemblyLine, setSubAssemblyLine] = useState('Kitting Assembly');
   const [activeModel, setActiveModel] = useState('All');
   const [activeSku, setActiveSku] = useState('All');
+  const [statusFilter, setStatusFilter] = useState('All');
 
   const [dbData, setDbData] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -47,7 +41,7 @@ export default function SAProductionReport() {
       startDate: startDate || '',
       endDate: endDate || '',
       line: activeLine || 'All',
-      subAssemblyLine: subAssemblyLine || 'Cylinder Head',
+      subAssemblyLine: subAssemblyLine || 'Kitting Assembly',
       model: activeModel || 'All',
       sku: activeSku || 'All'
     });
@@ -82,6 +76,16 @@ export default function SAProductionReport() {
   const planVsActualData = useMemo(() => dbData?.planVsActual || [], [dbData]);
   const wipSummaryData = useMemo(() => dbData?.wipSummary || [], [dbData]);
 
+  const statusOptions = useMemo(() => {
+    const unique = Array.from(new Set(tableData.map(r => r.status).filter(Boolean)));
+    return ['All', ...unique];
+  }, [tableData]);
+
+  const filteredTableData = useMemo(() => {
+    if (statusFilter === 'All') return tableData;
+    return tableData.filter(r => r.status === statusFilter);
+  }, [tableData, statusFilter]);
+
   // Excel Export
   const exportToExcel = () => {
     exportToXLSX('SA_Production_Report.xlsx', [
@@ -103,7 +107,7 @@ export default function SAProductionReport() {
         name: 'Sub-Assembly Execution',
         rows: [
           ['Plan ID', 'Line', 'SubAssemblyLine', 'Model Family', 'Model', 'SKU', 'Plan Qty', 'Actual Qty', 'Date', 'Shift', 'WIP', 'Straight Pass (FTR)', 'Rework Pass', 'Status'],
-          ...tableData.map(d => [
+          ...filteredTableData.map(d => [
             d.planId,
             d.line,
             d.subAssemblyLine,
@@ -131,9 +135,13 @@ export default function SAProductionReport() {
     ]);
   };
 
-  const subLines = filterOptions.subAssemblyLines || [
-    'Cylinder Head', 'Crankcase LH', 'Crankcase RH', 'Magneto', 'Transmission', 'Piston & Rod'
-  ];
+  // No 'All' option in SubAssemblyLine dropdown per SA Production remark
+  const subLines = useMemo(() => {
+    const src = (dbData?.subAssemblyLines && dbData.subAssemblyLines.length > 0)
+      ? dbData.subAssemblyLines
+      : filterOptions.subAssemblyLines;
+    return (src || ['Kitting Assembly']).filter(s => s && s.toLowerCase() !== 'all');
+  }, [dbData?.subAssemblyLines, filterOptions.subAssemblyLines]);
 
   const customFilters = [
     { type: 'dropdown', label: 'Line',            options: filterOptions.lines, value: activeLine,        onChange: setActiveLine },
@@ -150,6 +158,7 @@ export default function SAProductionReport() {
         icon={Cpu}
         period={period}
         onExcelClick={exportToExcel}
+        onPrintClick={() => window.print()}
         filters={[...getBaseFilters(), ...customFilters]}
       />
 
@@ -178,16 +187,30 @@ export default function SAProductionReport() {
           <StatCard title="Active WIP" value={kpis.wip} sub="In-Process Sub-Assy" color="purple" />
         </div>
 
-        {/* Section 3: Sub-Assembly Execution Table (Placed above charts per Image 3 wireframe) */}
+        {/* Section 3: Sub-Assembly Execution Table (Placed above charts per wireframe) */}
         <div className="card p-4">
-          <div className="flex items-center justify-between mb-3">
+          <div className="flex items-center justify-between mb-3 flex-wrap gap-2">
             <h3 className="text-sm font-bold text-brand-dark flex items-center gap-2">
               <Layers className="w-4 h-4 text-sky-600" />
-              Sub-Assembly Plan Execution — {subAssemblyLine}
+              Production Plan Execution Details — {subAssemblyLine}
             </h3>
-            <span className="text-xs text-slate-400 font-medium">
-              Showing {tableData.length} plan allocations
-            </span>
+            <div className="flex items-center gap-3">
+              <div className="flex items-center gap-1.5">
+                <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Status:</label>
+                <select
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value)}
+                  className="text-xs font-semibold text-slate-700 bg-slate-50 border border-slate-200 rounded-md px-2.5 py-1 focus:outline-none focus:ring-1 focus:ring-[#0369a1]"
+                >
+                  {statusOptions.map(opt => (
+                    <option key={opt} value={opt}>{opt}</option>
+                  ))}
+                </select>
+              </div>
+              <span className="text-xs text-slate-400 font-medium">
+                Showing {filteredTableData.length} plan allocations
+              </span>
+            </div>
           </div>
 
           <div className="overflow-x-auto">
@@ -211,14 +234,14 @@ export default function SAProductionReport() {
                 </tr>
               </thead>
               <tbody>
-                {tableData.length === 0 ? (
+                {filteredTableData.length === 0 ? (
                   <tr>
                     <td colSpan={14} className="py-8 text-center text-slate-400 text-sm">
                       No sub-assembly execution data available.
                     </td>
                   </tr>
                 ) : (
-                  tableData.map((row, idx) => (
+                  filteredTableData.map((row, idx) => (
                     <tr 
                       key={row.planId || idx} 
                       className={`border-b border-slate-100 hover:bg-slate-50/80 transition-colors ${row.status === 'Running' ? 'bg-sky-50/40 font-medium' : ''}`}
@@ -327,11 +350,11 @@ export default function SAProductionReport() {
                 Sub-Assembly WIP Summary
               </h3>
               <p className="text-[11px] text-slate-400">
-                Live quantities across: Sub Assembly Started, OK Bypass, Prod Hold, IPQC Hold
+                Unfiltered plant SA WIP counts: Sub Assembly Started, Completed Sub Assembly, Rejected, Prod Hold, IPQC Hold
               </p>
             </div>
             <span className="text-xs font-semibold px-2 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-200">
-              {subAssemblyLine} WIP
+              All SA Lines (Unfiltered)
             </span>
           </div>
 
@@ -340,9 +363,19 @@ export default function SAProductionReport() {
               <BarChart data={wipSummaryData} margin={{ top: 15, right: 15, left: -15, bottom: 15 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
                 <XAxis dataKey="status" tick={{ fontSize: 10 }} stroke="#64748b" />
-                <YAxis tick={{ fontSize: 10 }} stroke="#64748b" />
+                <YAxis tick={{ fontSize: 10 }} stroke="#64748b" allowDecimals={false} />
                 <Tooltip formatter={(v) => [`${v} Units`, 'Quantity']} contentStyle={{ borderRadius: '8px', fontSize: '11px' }} />
-                <Bar dataKey="count" name="Sub-Assembly Units" fill="#a855f7" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="count" name="Sub-Assembly Units" radius={[4, 4, 0, 0]} minPointSize={2}>
+                  {wipSummaryData.map((entry, idx) => {
+                    const s = String(entry.status || '').toLowerCase();
+                    let fill = '#6366f1';
+                    if (s.includes('completed')) fill = '#10b981';
+                    else if (s.includes('rejected')) fill = '#ef4444';
+                    else if (s.includes('prod hold')) fill = '#f97316';
+                    else if (s.includes('ipqc hold')) fill = '#d946ef';
+                    return <Cell key={`cell-${idx}`} fill={fill} />;
+                  })}
+                </Bar>
               </BarChart>
             </ResponsiveContainer>
           </div>

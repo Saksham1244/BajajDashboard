@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from 'react'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import { useAuth } from '../context/AuthContext'
+import { canAccessPath, getUserRoleLabel } from '../utils/roleAccess'
 import { 
   LayoutDashboard, 
   Activity, 
@@ -108,6 +109,14 @@ const searchIndex = navItems.flatMap(module =>
 
 export default function Sidebar({ isOpen, setIsOpen }) {
   const { user, logout } = useAuth()
+  const visibleNavItems = navItems
+    .map(item => (
+      item.subItems
+        ? { ...item, subItems: item.subItems.filter(sub => canAccessPath(user, sub.path)) }
+        : item
+    ))
+    .filter(item => !item.subItems || item.subItems.length > 0)
+  const visibleSearchIndex = searchIndex.filter(item => canAccessPath(user, item.path))
   const location = useLocation()
   const navigate = useNavigate()
 
@@ -136,7 +145,7 @@ export default function Sidebar({ isOpen, setIsOpen }) {
   const [showResults, setShowResults] = useState(false)
   const searchRef = useRef(null)
 
-  const filteredResults = searchIndex.filter(item => 
+  const filteredResults = visibleSearchIndex.filter(item => 
     item.name.toLowerCase().includes(searchTerm.toLowerCase())
   )
 
@@ -233,7 +242,7 @@ export default function Sidebar({ isOpen, setIsOpen }) {
 
       {/* Navigation */}
       <nav className="flex-1 overflow-y-auto py-6 px-3 space-y-2 no-scrollbar">
-        {navItems.map((item) => {
+        {visibleNavItems.map((item) => {
           const hasSubItems = !!item.subItems
           const isExpanded = expandedMenus[item.name]
           const isChildActive = hasSubItems && item.subItems.some(sub => location.pathname.startsWith(sub.path))
@@ -320,7 +329,7 @@ export default function Sidebar({ isOpen, setIsOpen }) {
                 <div className="flex items-center gap-1.5 text-[11px] text-slate-400 truncate">
                   <span className="font-medium text-slate-300">ID: #{user?.UserID || '2'}</span>
                   <span>•</span>
-                  <span className="text-sky-400 font-medium">{user?.DepartmentRoleID === 1 ? 'Administrator' : 'Plant Operator'}</span>
+                  <span className="text-sky-400 font-medium">{getUserRoleLabel(user)}</span>
                 </div>
               </div>
             </div>
@@ -338,7 +347,7 @@ export default function Sidebar({ isOpen, setIsOpen }) {
             className="flex flex-col items-center gap-3 cursor-pointer"
             title="Click to expand"
           >
-            <div className="relative" title={`${user?.UserName || 'admin'} (ID: #${user?.UserID || '2'} • ${user?.DepartmentRoleID === 1 ? 'Administrator' : 'Plant Operator'})`}>
+            <div className="relative" title={`${user?.UserName || 'admin'} (ID: #${user?.UserID || '2'} • ${getUserRoleLabel(user)})`}>
               <div className="w-9 h-9 rounded-full bg-gradient-to-tr from-sky-600 to-blue-500 flex items-center justify-center text-white font-bold text-xs shadow-md shadow-blue-900/30 ring-2 ring-white/10">
                 {user?.UserName ? user.UserName.charAt(0).toUpperCase() : <User className="w-4 h-4 text-white" />}
               </div>

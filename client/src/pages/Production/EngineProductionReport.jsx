@@ -33,6 +33,7 @@ export default function EngineProductionReport() {
   const [activeLine, setActiveLine] = useState('All');
   const [activeModel, setActiveModel] = useState('All');
   const [activeSku, setActiveSku] = useState('All');
+  const [statusFilter, setStatusFilter] = useState('All');
 
   const [dbData, setDbData] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -106,6 +107,16 @@ export default function EngineProductionReport() {
   const tableData = useMemo(() => dbData?.table || [], [dbData]);
   const wipSummaryData = useMemo(() => dbData?.wipSummary || [], [dbData]);
 
+  const statusOptions = useMemo(() => {
+    const unique = Array.from(new Set(tableData.map(r => r.status).filter(Boolean)));
+    return ['All', ...unique];
+  }, [tableData]);
+
+  const filteredTableData = useMemo(() => {
+    if (statusFilter === 'All') return tableData;
+    return tableData.filter(r => r.status === statusFilter);
+  }, [tableData, statusFilter]);
+
   // Excel Export
   const exportToExcel = () => {
     exportToXLSX('Engine_Production_Report.xlsx', [
@@ -126,7 +137,7 @@ export default function EngineProductionReport() {
         name: 'Plan Execution',
         rows: [
           ['Plan ID', 'Priority', 'Line', 'Model Family', 'Model', 'SKU', 'Plan Qty', 'Actual Qty', 'Date', 'Shift', 'WIP', 'Straight Pass (FTR)', 'Rework Pass', 'Status'],
-          ...tableData.map(d => [
+          ...filteredTableData.map(d => [
             d.planId,
             d.priority || 1,
             d.line,
@@ -168,6 +179,7 @@ export default function EngineProductionReport() {
         icon={LayoutDashboard}
         period={period}
         onExcelClick={exportToExcel}
+        onPrintClick={() => window.print()}
         filters={[...getBaseFilters(), ...customFilters]}
       />
 
@@ -300,14 +312,28 @@ export default function EngineProductionReport() {
 
         {/* Section 4: Production Plan & Execution Table */}
         <div className="card p-4">
-          <div className="flex items-center justify-between mb-3">
+          <div className="flex items-center justify-between mb-3 flex-wrap gap-2">
             <h3 className="text-sm font-bold text-brand-dark flex items-center gap-2">
               <Layers className="w-4 h-4 text-indigo-600" />
               Production Plan Execution Details
             </h3>
-            <span className="text-xs text-slate-400 font-medium">
-              Showing {tableData.length} scheduled plans
-            </span>
+            <div className="flex items-center gap-3">
+              <div className="flex items-center gap-1.5">
+                <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Status:</label>
+                <select
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value)}
+                  className="text-xs font-semibold text-slate-700 bg-slate-50 border border-slate-200 rounded-md px-2.5 py-1 focus:outline-none focus:ring-1 focus:ring-[#0369a1]"
+                >
+                  {statusOptions.map(opt => (
+                    <option key={opt} value={opt}>{opt}</option>
+                  ))}
+                </select>
+              </div>
+              <span className="text-xs text-slate-400 font-medium">
+                Showing {filteredTableData.length} scheduled plans
+              </span>
+            </div>
           </div>
 
           <div className="overflow-x-auto">
@@ -331,14 +357,14 @@ export default function EngineProductionReport() {
                 </tr>
               </thead>
               <tbody>
-                {tableData.length === 0 ? (
+                {filteredTableData.length === 0 ? (
                   <tr>
                     <td colSpan={14} className="py-8 text-center text-slate-400 text-sm">
                       No plan execution data available for selected filters.
                     </td>
                   </tr>
                 ) : (
-                  tableData.map((row, idx) => (
+                  filteredTableData.map((row, idx) => (
                     <tr 
                       key={row.planId || idx} 
                       className={`border-b border-slate-100 hover:bg-slate-50/80 transition-colors ${row.status === 'Running' ? 'bg-sky-50/40 font-medium' : ''}`}

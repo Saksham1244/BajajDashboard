@@ -2,6 +2,7 @@ import { Routes, Route, Navigate } from 'react-router-dom'
 import Layout from './components/Layout'
 import ProtectedRoute from './components/ProtectedRoute'
 import { AuthProvider } from './context/AuthContext'
+import { canAccessPath } from './utils/roleAccess'
 import LoginPage from './pages/Auth/LoginPage'
 
 // Production Module
@@ -125,7 +126,14 @@ function App() {
             <Route path="rework-analysis" element={<Navigate to="/quality/rework-analysis" replace />} />
             <Route path="engine-rework" element={<Navigate to="/quality/rework-analysis" replace />} />
             <Route path="ticket-escalation" element={<Suspense fallback={<Loading />}><TicketEscalationReport /></Suspense>} />
-            <Route path="ticket-escalated" element={<Suspense fallback={<Loading />}><TicketEscalatedReport /></Suspense>} />
+            <Route
+              path="ticket-escalated"
+              element={
+                <ProtectedRoute allowAccess={(u) => canAccessPath(u, '/trace/ticket-escalated')} fallbackPath="/trace/ticket-escalation">
+                  <Suspense fallback={<Loading />}><TicketEscalatedReport /></Suspense>
+                </ProtectedRoute>
+              }
+            />
             <Route path="ticket-report" element={<Navigate to="/trace/ticket-escalation" replace />} />
           </Route>
 
@@ -165,7 +173,6 @@ function App() {
             <Route path="running-plan" element={<Suspense fallback={<Loading />}><RunningPlanMaterialStatusReport /></Suspense>} />
             <Route path="consumption" element={<Suspense fallback={<Loading />}><MaterialConsumptionReport /></Suspense>} />
             <Route path="engine-sa-stock" element={<Suspense fallback={<Loading />}><EngineStockReport /></Suspense>} />
-            <Route path="engine-stock" element={<Navigate to="/material/engine-sa-stock" replace />} />
           </Route>
 
           {/* Workforce Module */}

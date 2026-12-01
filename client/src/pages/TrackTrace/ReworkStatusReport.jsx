@@ -48,9 +48,11 @@ export default function ReworkStatusReport() {
   const [wipScope, setWipScope] = useState('all'); // 'all' | 'engine' | 'sa'
   const [breakdownView, setBreakdownView] = useState('assemblies'); // 'assemblies' | 'skus'
 
-  // Search filter inside tables
+  // Search & per-table Status filters inside tables
   const [engineSearch, setEngineSearch] = useState('');
+  const [engineStatusFilter, setEngineStatusFilter] = useState('All');
   const [saSearch, setSaSearch] = useState('');
+  const [saStatusFilter, setSaStatusFilter] = useState('All');
 
   // Modals state
   const [showHoldDrilldown, setShowHoldDrilldown] = useState(false);
@@ -99,24 +101,35 @@ export default function ReworkStatusReport() {
     totalReworkNok: 0
   };
 
-  const liveShift = data?.liveShift || { shift: 'Shift A', timeRange: '06:00 - 14:30', isActive: true };
-
   // Engine Details Table
   const rawEngines = data?.engineDetails || [];
+  const engineStatusOptions = useMemo(() => {
+    const unique = Array.from(new Set(rawEngines.map(r => r.status).filter(Boolean)));
+    return ['All', ...unique];
+  }, [rawEngines]);
+
   const filteredEngines = useMemo(() => {
-    if (!engineSearch.trim()) return rawEngines;
-    const term = engineSearch.toLowerCase();
-    return rawEngines.filter(r => 
-      (r.engineNo && r.engineNo.toLowerCase().includes(term)) ||
-      (r.planId && String(r.planId).includes(term)) ||
-      (r.skuName && r.skuName.toLowerCase().includes(term)) ||
-      (r.lineName && r.lineName.toLowerCase().includes(term)) ||
-      (r.status && r.status.toLowerCase().includes(term))
-    );
-  }, [rawEngines, engineSearch]);
+    return rawEngines.filter(r => {
+      if (engineStatusFilter !== 'All' && r.status !== engineStatusFilter) return false;
+      if (!engineSearch.trim()) return true;
+      const term = engineSearch.toLowerCase();
+      return (
+        (r.engineNo && r.engineNo.toLowerCase().includes(term)) ||
+        (r.planId && String(r.planId).includes(term)) ||
+        (r.skuName && r.skuName.toLowerCase().includes(term)) ||
+        (r.lineName && r.lineName.toLowerCase().includes(term)) ||
+        (r.status && r.status.toLowerCase().includes(term))
+      );
+    });
+  }, [rawEngines, engineSearch, engineStatusFilter]);
 
   // SA Details Table
   const rawSAs = data?.saDetails || [];
+  const saStatusOptions = useMemo(() => {
+    const unique = Array.from(new Set(rawSAs.map(r => r.status).filter(Boolean)));
+    return ['All', ...unique];
+  }, [rawSAs]);
+
   const filteredSAs = useMemo(() => {
     let result = rawSAs;
     if (selectedSubAssly && selectedSubAssly !== 'All') {
@@ -124,6 +137,9 @@ export default function ReworkStatusReport() {
         (r.subAsslyLineName && r.subAsslyLineName.toLowerCase().includes(selectedSubAssly.toLowerCase())) ||
         String(r.subAsslyLineId) === String(selectedSubAssly)
       );
+    }
+    if (saStatusFilter !== 'All') {
+      result = result.filter(r => r.status === saStatusFilter);
     }
     if (saSearch.trim()) {
       const term = saSearch.toLowerCase();
@@ -137,7 +153,7 @@ export default function ReworkStatusReport() {
       );
     }
     return result;
-  }, [rawSAs, saSearch, selectedSubAssly]);
+  }, [rawSAs, saSearch, selectedSubAssly, saStatusFilter]);
 
   // Hold Drilldown
   const holdDrilldown = data?.holdDrilldown || [];
@@ -238,14 +254,14 @@ export default function ReworkStatusReport() {
         name: 'Engine Details',
         rows: [
           ['Engine No', 'Plan ID', 'Line Name', 'SKU Name', 'Start Time', 'Status', 'Category'],
-          ...rawEngines.map(r => [r.engineNo, r.planId, r.lineName, r.skuName, r.startTime, r.status, r.category])
+          ...filteredEngines.map(r => [r.engineNo, r.planId, r.lineName, r.skuName, r.startTime, r.status, r.category])
         ]
       },
       {
         name: 'SA Details',
         rows: [
           ['SA Serial No', 'Sub-Assembly Line', 'SubAsslyLineID', 'Plan ID', 'Line Name', 'SKU Name', 'Start Time', 'Status', 'Category'],
-          ...rawSAs.map(r => [r.saSerialNo, r.subAsslyLineName, r.subAsslyLineId, r.planId, r.lineName, r.skuName, r.startTime, r.status, r.category])
+          ...filteredSAs.map(r => [r.saSerialNo, r.subAsslyLineName, r.subAsslyLineId, r.planId, r.lineName, r.skuName, r.startTime, r.status, r.category])
         ]
       },
       {
@@ -275,21 +291,14 @@ export default function ReworkStatusReport() {
 
   return (
     <div className="pb-6 max-w-[1700px] mx-auto px-1 flex flex-col gap-3.5 h-full">
-      {/* SECTION 1: StandardFilterBar with Live Shift Indicator */}
-      <div className="relative">
-        <StandardFilterBar
-          title="Rework Summary Report"
-          icon={RotateCcw}
-          onExcelClick={exportToExcel}
-          filters={customFilters}
-        />
-        {/* Live Shift Badge */}
-        <div className="absolute right-28 top-3 hidden md:flex items-center gap-2 px-3 py-1 bg-gradient-to-r from-emerald-500/10 to-teal-500/10 border border-emerald-300/60 rounded-full text-xs font-semibold text-emerald-800 shadow-xs">
-          <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-          <span>Live Shift: {liveShift.shift}</span>
-          <span className="text-emerald-600/70 font-normal">({liveShift.timeRange})</span>
-        </div>
-      </div>
+      {/* SECTION 1: StandardFilterBar */}
+      <StandardFilterBar
+        title="Rework Summary Report"
+        icon={RotateCcw}
+        onExcelClick={exportToExcel}
+        onPrintClick={() => window.print()}
+        filters={customFilters}
+      />
 
       {/* SECTION 2: 5 Main KPI Metric Cards */}
       <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
@@ -566,9 +575,21 @@ export default function ReworkStatusReport() {
                   {filteredEngines.length} records
                 </span>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
+                <div className="flex items-center gap-1.5">
+                  <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Status:</label>
+                  <select
+                    value={engineStatusFilter}
+                    onChange={(e) => setEngineStatusFilter(e.target.value)}
+                    className="text-xs font-semibold text-slate-700 bg-slate-50 border border-slate-200 rounded-md px-2.5 py-1 focus:outline-none focus:ring-1 focus:ring-brand-dark"
+                  >
+                    {engineStatusOptions.map(opt => (
+                      <option key={opt} value={opt}>{opt}</option>
+                    ))}
+                  </select>
+                </div>
                 <div className="relative">
-                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" />
                   <input
                     type="text"
                     placeholder="Search engine no, SKU, plan..."
@@ -595,9 +616,21 @@ export default function ReworkStatusReport() {
                   {filteredSAs.length} records
                 </span>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
+                <div className="flex items-center gap-1.5">
+                  <label className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Status:</label>
+                  <select
+                    value={saStatusFilter}
+                    onChange={(e) => setSaStatusFilter(e.target.value)}
+                    className="text-xs font-semibold text-slate-700 bg-slate-50 border border-slate-200 rounded-md px-2.5 py-1 focus:outline-none focus:ring-1 focus:ring-cyan-600"
+                  >
+                    {saStatusOptions.map(opt => (
+                      <option key={opt} value={opt}>{opt}</option>
+                    ))}
+                  </select>
+                </div>
                 <div className="relative">
-                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" />
                   <input
                     type="text"
                     placeholder="Search SA serial, SKU, plan..."

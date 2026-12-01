@@ -3,7 +3,7 @@ import StandardFilterBar from '../../components/StandardFilterBar';
 import SmartPartCombobox from '../../components/SmartPartCombobox';
 import DataTable from '../../components/DataTable';
 import { exportToXLSX } from '../../utils/exportExcel';
-import { Layers, PackageCheck, Lock, Unlock, Search, Boxes } from 'lucide-react';
+import { Layers, PackageCheck, Lock, Search, Boxes } from 'lucide-react';
 
 export default function BatchWiseMaterialStatusReport() {
   const [sku, setSku] = useState('All');
@@ -13,7 +13,6 @@ export default function BatchWiseMaterialStatusReport() {
   const [location, setLocation] = useState('All');
   const [tableSearch, setTableSearch] = useState('');
   const [loading, setLoading] = useState(true);
-  const [togglingUid, setTogglingUid] = useState(null);
   const [data, setData] = useState(null);
 
   const fetchData = () => {
@@ -40,24 +39,6 @@ export default function BatchWiseMaterialStatusReport() {
   useEffect(() => {
     fetchData();
   }, [sku, partLevel, partId, vendor, location]);
-
-  const handleToggleBlock = async (uid, currentBlocked) => {
-    setTogglingUid(uid);
-    try {
-      const res = await fetch('/api/material/batch-status/toggle-block', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ uid, block: !currentBlocked })
-      });
-      if (res.ok) {
-        fetchData();
-      }
-    } catch (err) {
-      console.error('Failed to toggle batch block:', err);
-    } finally {
-      setTogglingUid(null);
-    }
-  };
 
   const kpis = data?.kpis || {
     availableBatches: 0,
@@ -184,35 +165,20 @@ export default function BatchWiseMaterialStatusReport() {
       header: 'State',
       accessor: 'state',
       align: 'center',
-      render: (val, row) => (
-        <div className="flex items-center justify-center gap-1.5">
-          <span
-            className={`px-2 py-0.5 rounded-full text-[11px] font-bold border whitespace-nowrap ${
-              val === 'Blocked / Hold'
-                ? 'bg-amber-100 text-amber-900 border-amber-300'
-                : val === 'Running'
-                ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
-                : val === 'Exhausted'
-                ? 'bg-slate-100 text-slate-500 border-slate-200'
-                : 'bg-blue-50 text-[#0369a1] border-blue-200'
-            }`}
-          >
-            {val}
-          </span>
-          <button
-            type="button"
-            disabled={togglingUid === row.uid}
-            onClick={() => handleToggleBlock(row.uid, row.isBlocked)}
-            className={`p-1 rounded border text-[10px] font-bold transition-colors cursor-pointer ${
-              row.isBlocked
-                ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-200'
-                : 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-200'
-            }`}
-            title={row.isBlocked ? 'Unblock Batch (Return to Allocated Pool)' : 'Block Batch (Mark Unallocated / Hold)'}
-          >
-            {row.isBlocked ? <Unlock className="w-3 h-3" /> : <Lock className="w-3 h-3" />}
-          </button>
-        </div>
+      render: val => (
+        <span
+          className={`px-2 py-0.5 rounded-full text-[11px] font-bold border whitespace-nowrap ${
+            val === 'Blocked / Hold'
+              ? 'bg-amber-100 text-amber-900 border-amber-300'
+              : val === 'Running'
+              ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+              : val === 'Exhausted'
+              ? 'bg-slate-100 text-slate-500 border-slate-200'
+              : 'bg-blue-50 text-[#0369a1] border-blue-200'
+          }`}
+        >
+          {val}
+        </span>
       )
     }
   ];

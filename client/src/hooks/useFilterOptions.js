@@ -2,12 +2,23 @@ import { useState, useEffect } from 'react';
 
 // Default baseline options from live database schema
 const DEFAULT_OPTIONS = {
-  lines: ['All', 'Line 1', 'Line 2'],
-  subAssemblyLines: ['Cylinder Head', 'Crankcase LH', 'Crankcase RH', 'Magneto', 'Transmission', 'Piston & Rod'],
+  lines: ['All', 'Line C', 'Line D', 'Line 3'],
+  subAssemblyLines: [
+    'Kitting Assembly',
+    'CCLH Assembly',
+    'CCRH Assembly',
+    'Collet Press',
+    'Shim Machine',
+    'Gear Rolling Machine',
+    'Hub Pressing Machine',
+    'Spring & Circlip Pressing Machine',
+    'InTake Leak test  (SKU)',
+    'Spring / Circlip Pressing Machine'
+  ],
   stations: ['All', 'Demo', 'Line2', 'Station2'],
   modelFamilies: ['All', 'Bike'],
-  models: ['All', 'A'],
-  skus: ['All', 'SKU1', 'SKU2'],
+  models: ['All', 'NS-125', 'Pulsar N160'],
+  skus: ['All', 'PD501060', 'PD501163'],
   lossCategories: ['All', 'Breakdown Loss'],
   operators: ['All', 'Rahul Sharma', 'Priya Singh', 'Amit Kumar']
 };
@@ -32,15 +43,18 @@ export function useFilterOptions() {
           return res.json();
         })
         .then(data => {
-          const rawLines = data.lines || ['Line 1', 'Line 2'];
+          const rawLines = data.lines || ['Line C', 'Line D'];
           const cleanLines = ['All', ...Array.from(new Set(rawLines.map(l => l === 'Line2' ? 'Line 2' : l)))];
+          const rawSubLines = Array.isArray(data.subAssemblyLines) && data.subAssemblyLines.length > 0
+            ? data.subAssemblyLines.filter(s => s && s.toLowerCase() !== 'all')
+            : DEFAULT_OPTIONS.subAssemblyLines;
           const merged = {
             lines: cleanLines,
-            subAssemblyLines: ['Cylinder Head', 'Crankcase LH', 'Crankcase RH', 'Magneto', 'Transmission', 'Piston & Rod'],
+            subAssemblyLines: rawSubLines,
             stations: ['All', ...(data.stations || ['Demo', 'Line2', 'Station2'])],
             modelFamilies: ['All', ...(data.modelFamilies || ['Bike'])],
-            models: ['All', ...(data.models || ['A'])],
-            skus: ['All', ...(data.skus || ['SKU1', 'SKU2'])],
+            models: ['All', ...(data.models || ['NS-125', 'Pulsar N160'])],
+            skus: ['All', ...(data.skus || ['PD501060', 'PD501163'])],
             lossCategories: ['All', ...(data.lossCategories || ['Breakdown Loss'])],
             operators: ['All', ...(data.operators || ['Rahul Sharma', 'Priya Singh', 'Amit Kumar'])],
           };

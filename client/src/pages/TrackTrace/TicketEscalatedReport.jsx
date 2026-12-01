@@ -7,8 +7,7 @@ import {
   ShieldAlert,
   MessageSquare,
   Check,
-  Copy,
-  Send
+  Copy
 } from 'lucide-react';
 import StandardFilterBar from '../../components/StandardFilterBar';
 import { exportToXLSX } from '../../utils/exportExcel';
@@ -29,12 +28,6 @@ export default function TicketEscalatedReport() {
   const [expandedTicketIds, setExpandedTicketIds] = useState(new Set());
   const [expandedSubSections, setExpandedSubSections] = useState(new Set());
   const [copiedId, setCopiedId] = useState(null);
-
-  // Add Comment State (Section 4)
-  const [commentInputs, setCommentInputs] = useState({});
-  const [commentStatusAction, setCommentStatusAction] = useState({});
-  const [submittingComment, setSubmittingComment] = useState({});
-  const [commentFeedback, setCommentFeedback] = useState({});
 
   const loggedInUserId = user?.UserID ? String(user.UserID).trim() : '';
 
@@ -152,46 +145,6 @@ export default function TicketEscalatedReport() {
     navigator.clipboard.writeText(String(text));
     setCopiedId(id);
     setTimeout(() => setCopiedId(null), 2000);
-  };
-
-  // Add Comment Handler (Section 4)
-  const handleAddComment = async (ticketId) => {
-    const comment = (commentInputs[ticketId] || '').trim();
-    if (!comment || !loggedInUserId) return;
-
-    setSubmittingComment(prev => ({ ...prev, [ticketId]: true }));
-    setCommentFeedback(prev => ({ ...prev, [ticketId]: null }));
-
-    try {
-      const res = await fetch('/api/trace/ticket-escalated/comment', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          ticketId,
-          comment,
-          userId: loggedInUserId,
-          statusAction: commentStatusAction[ticketId] || ''
-        })
-      });
-
-      const result = await res.json();
-      if (res.ok && result.success) {
-        setCommentInputs(prev => ({ ...prev, [ticketId]: '' }));
-        setCommentStatusAction(prev => ({ ...prev, [ticketId]: '' }));
-        setCommentFeedback(prev => ({ ...prev, [ticketId]: { type: 'success', text: 'Comment added to communication log.' } }));
-        await fetchData();
-        setTimeout(() => {
-          setCommentFeedback(prev => ({ ...prev, [ticketId]: null }));
-        }, 3000);
-      } else {
-        setCommentFeedback(prev => ({ ...prev, [ticketId]: { type: 'error', text: result.error || 'Failed to save comment.' } }));
-      }
-    } catch (err) {
-      console.error('Error submitting escalated comment:', err);
-      setCommentFeedback(prev => ({ ...prev, [ticketId]: { type: 'error', text: 'Network error saving comment.' } }));
-    } finally {
-      setSubmittingComment(prev => ({ ...prev, [ticketId]: false }));
-    }
   };
 
   // Export Excel
@@ -441,7 +394,7 @@ export default function TicketEscalatedReport() {
 
                   return (
                     <React.Fragment key={ticket.TicketID}>
-                      {/* Primary Ticket Row (Always expandable so user can view/add comments in Section 4) */}
+                      {/* Primary Ticket Row (Expandable to view Section 4 & Section 5) */}
                       <tr
                         onClick={() => toggleExpand(ticket.TicketID)}
                         className={`cursor-pointer transition-colors ${
@@ -583,12 +536,12 @@ export default function TicketEscalatedReport() {
                         </td>
                       </tr>
 
-                      {/* EXPANDABLE SUB-SECTIONS: Section 4 (Ticket Communication Details + Add Comment) & Section 5 (Engine Hold Details) */}
+                      {/* EXPANDABLE SUB-SECTIONS: Section 4 (Ticket Communication Details) & Section 5 (Engine Hold Details) */}
                       {isExpanded && (
                         <tr className="bg-slate-50/70">
                           <td colSpan="16" className="p-4 border-b border-slate-200">
                             <div className="space-y-4">
-                              {/* SECTION 4: TICKET COMMUNICATION DETAILS + ADD COMMENT */}
+                              {/* SECTION 4: TICKET COMMUNICATION DETAILS */}
                               <div className="rounded-lg border border-slate-200 overflow-hidden shadow-2xs bg-white">
                                 <div className="bg-[#fed7aa]/30 px-3.5 py-1.5 border-b border-orange-200 flex items-center justify-between">
                                   <h3 className="text-xs font-black text-slate-800 flex items-center gap-1.5">
@@ -640,60 +593,9 @@ export default function TicketEscalatedReport() {
                                   </div>
                                 ) : (
                                   <div className="px-4 py-3 text-xs text-slate-400 italic">
-                                    No prior communication entries logged yet. Add a comment below.
+                                    No communication entries logged yet.
                                   </div>
                                 )}
-
-                                {/* Add Comment Bar (Matches light-blue "Add Comment" wireframe block) */}
-                                <div className="bg-slate-50/90 border-t border-slate-200 p-2.5 flex flex-col gap-2">
-                                  <div className="flex flex-wrap items-center gap-2">
-                                    <input
-                                      type="text"
-                                      placeholder={`Add comment as ${user?.UserName || 'User'} (#${loggedInUserId})...`}
-                                      value={commentInputs[ticket.TicketID] || ''}
-                                      onClick={(e) => e.stopPropagation()}
-                                      onChange={(e) => setCommentInputs(prev => ({ ...prev, [ticket.TicketID]: e.target.value }))}
-                                      onKeyDown={(e) => {
-                                        if (e.key === 'Enter') {
-                                          e.preventDefault();
-                                          handleAddComment(ticket.TicketID);
-                                        }
-                                      }}
-                                      className="flex-1 min-w-[240px] bg-white border border-slate-300 rounded-md px-3 py-1.5 text-xs text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-[#0369a1]"
-                                    />
-                                    <select
-                                      value={commentStatusAction[ticket.TicketID] || ''}
-                                      onClick={(e) => e.stopPropagation()}
-                                      onChange={(e) => setCommentStatusAction(prev => ({ ...prev, [ticket.TicketID]: e.target.value }))}
-                                      className="bg-white border border-slate-300 rounded-md px-2.5 py-1.5 text-xs font-semibold text-slate-700 focus:outline-none focus:ring-1 focus:ring-[#0369a1]"
-                                      title="Optional status update when commenting"
-                                    >
-                                      <option value="">Keep Current Status</option>
-                                      <option value="Open">Mark as Open</option>
-                                      <option value="Escalated">Keep Escalated</option>
-                                      <option value="Closed">Mark as Closed</option>
-                                    </select>
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        handleAddComment(ticket.TicketID);
-                                      }}
-                                      disabled={submittingComment[ticket.TicketID] || !(commentInputs[ticket.TicketID] || '').trim()}
-                                      className="flex items-center gap-1.5 px-3.5 py-1.5 bg-[#dbeafe] hover:bg-[#bfdbfe] text-[#0369a1] border border-[#93c5fd] disabled:opacity-50 rounded-md text-xs font-bold shadow-2xs transition-all cursor-pointer"
-                                    >
-                                      <Send className="w-3.5 h-3.5" />
-                                      <span>{submittingComment[ticket.TicketID] ? 'Saving...' : 'Add Comment'}</span>
-                                    </button>
-                                  </div>
-                                  {commentFeedback[ticket.TicketID] && (
-                                    <div className={`text-[11px] font-semibold px-2 ${
-                                      commentFeedback[ticket.TicketID].type === 'success' ? 'text-emerald-700' : 'text-rose-600'
-                                    }`}>
-                                      {commentFeedback[ticket.TicketID].text}
-                                    </div>
-                                  )}
-                                </div>
                               </div>
 
                               {/* SECTION 5: ENGINE HOLD DETAILS (Collapsible, arrow on left, collapsed by default) */}
