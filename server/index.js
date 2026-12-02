@@ -2400,14 +2400,53 @@ app.get('/api/trace/genealogy', async (req, res) => {
   const { uid, engineNo } = req.query;
   const searchEngine = (uid || engineNo || '').trim();
 
+  const statusMap = {
+    1: 'Plan (Not Started)',
+    2: 'Kit Started',
+    3: 'Kit Inspected',
+    4: 'Pre-Assembly (Kit on Line)',
+    5: 'Engine In-Process',
+    6: 'Not OK',
+    7: 'Not OK Bypass',
+    8: 'OK Bypass',
+    9: 'Assembly Completed',
+    10: 'Finished Goods (FG)',
+    11: 'Engine Scrapped',
+    12: 'Material Hold',
+    13: 'Material Hold Cleared',
+    14: 'Production Rework',
+    15: 'Rework OK',
+    19: 'IPQC Rework',
+    21: 'Quality Hold (IPQC)',
+    22: 'IPQC Hold Cleared',
+    24: 'FQC Rework',
+    25: 'FG Rework OK',
+    26: 'Final Quality Hold (FQC)',
+    27: 'FQC Hold Cleared',
+    28: 'FG Rejected'
+  };
+
   try {
     const pool = await poolPromise;
     if (pool) {
-      // Get available engine list
+      // Available tracked engines across part genealogy and station genealogy (prioritize multi-table matches)
       const availableRes = await pool.request().query(`
-        SELECT DISTINCT TOP 15 EngineNo 
-        FROM Prod_Engine_Geneology 
-        ORDER BY EngineNo ASC
+        SELECT TOP 20 EngineNo
+        FROM (
+          SELECT DISTINCT
+            LTRIM(RTRIM(PG.EngineNo)) AS EngineNo,
+            CASE WHEN W.EngineNo IS NOT NULL THEN 0 ELSE 1 END AS sourceRank
+          FROM Prod_Engine_Part_Geneology PG
+          LEFT JOIN Prod_Engine_WIP W ON LTRIM(RTRIM(PG.EngineNo)) = LTRIM(RTRIM(W.EngineNo))
+          UNION ALL
+          SELECT DISTINCT
+            LTRIM(RTRIM(EngineNo)) AS EngineNo,
+            2 AS sourceRank
+          FROM Prod_Station_Geneology
+        ) T
+        WHERE EngineNo IS NOT NULL AND EngineNo <> ''
+        GROUP BY EngineNo
+        ORDER BY MIN(sourceRank) ASC, EngineNo ASC
       `);
       const availableEngines = (availableRes.recordset || []).map(r => r.EngineNo);
 
@@ -2415,89 +2454,261 @@ app.get('/api/trace/genealogy', async (req, res) => {
         return res.json({ found: false, table: [], availableEngines });
       }
 
-      const request = pool.request();
-      request.input('EngineNo', sql.NVarChar(50), searchEngine);
+      const [stationRes, partRes, wipRes] = await Promise.all([
+        pool.request()
+          .input('EngineNo', sql.NVarChar(50), searchEngine)
+          .query(`
+            SELECT
+              G.RowID AS id,
+              LTRIM(RTRIM(G.EngineNo)) AS engineNo,
+              COALESCE(W.PlanID, PGPlan.PlanID) AS planId,
+              COALESCE(SKU.SKUName, '-') AS sku,
+              COALESCE(L.LineName, WL.LineName, '-') AS line,
+              CASE
+                WHEN S.StationName IS NOT NULL AND NULLIF(LTRIM(RTRIM(S.StationDesc)), '') IS NOT NULL
+                  THEN LTRIM(RTRIM(S.StationName)) + ' (' + LTRIM(RTRIM(S.StationDesc)) + ')'
+                WHEN S.StationName IS NOT NULL THEN LTRIM(RTRIM(S.StationName))
+                ELSE 'Station ' + CAST(G.StationID AS VARCHAR(20))
+              END AS station,
+              CASE WHEN G.Status = 2 THEN 'NOK' ELSE 'OK' END AS statusText,
+              COALESCE(U.UserName, '-') AS userName,
+              CONVERT(VARCHAR(19), G.Timestamp, 120) AS timestampStr
+            FROM Prod_Station_Geneology G
+            LEFT JOIN Config_Station S ON G.StationID = S.StationID
+            LEFT JOIN Config_SubAssemblyLine SA ON S.SubAsslyLineID = SA.SubAsslyLineID
+            LEFT JOIN Config_Line L ON SA.LineID = L.LineID
+            OUTER APPLY (
+              SELECT TOP 1 PlanID, SKUID, LineID
+              FROM Prod_Engine_WIP W2
+              WHERE LTRIM(RTRIM(W2.EngineNo)) = LTRIM(RTRIM(G.EngineNo))
+            ) W
+            OUTER APPLY (
+              SELECT TOP 1 PlanID, SKUID, LineID
+              FROM Prod_Engine_Part_Geneology PG2
+              WHERE LTRIM(RTRIM(PG2.EngineNo)) = LTRIM(RTRIM(G.EngineNo))
+            ) PGPlan
+            LEFT JOIN Config_SKU SKU ON COALESCE(W.SKUID, PGPlan.SKUID) = SKU.SKUID
+            LEFT JOIN Config_Line WL ON COALESCE(W.LineID, PGPlan.LineID) = WL.LineID
+            LEFT JOIN Config_User U ON LTRIM(RTRIM(CAST(G.UserID AS NVARCHAR(50)))) = LTRIM(RTRIM(U.UserID))
+            WHERE LTRIM(RTRIM(G.EngineNo)) = @EngineNo OR LTRIM(RTRIM(G.EngineNo)) LIKE '%' + @EngineNo + '%'
+            ORDER BY LTRIM(RTRIM(G.EngineNo)) ASC, G.Timestamp ASC, G.RowID ASC
+          `),
+        pool.request()
+          .input('EngineNo', sql.NVarChar(50), searchEngine)
+          .query(`
+            SELECT
+              PG.UID AS partRowId,
+              LTRIM(RTRIM(PG.EngineNo)) AS engineNo,
+              PG.PlanID AS planId,
+              COALESCE(SKU.SKUName, '-') AS sku,
+              COALESCE(L.LineName, '-') AS line,
+              LTRIM(RTRIM(PG.PartID)) AS partId,
+              COALESCE(NULLIF(LTRIM(RTRIM(PV.PartName)), ''), NULLIF(LTRIM(RTRIM(EP.EnginePartDesc)), ''), LTRIM(RTRIM(PG.PartID))) AS partName,
+              ISNULL(PG.Qty, 1) AS qtyConsumed,
+              NULLIF(LTRIM(RTRIM(PG.BatchID)), '') AS batchId,
+              PG.Status AS partStatus,
+              COALESCE(SA.AreaName, L.LineName, '-') AS storageArea,
+              W.KITID AS kitId,
+              CONVERT(VARCHAR(19), COALESCE(STG.Timestamp, W.StartTime, CAST(PE.ProdDate AS DATETIME)), 120) AS timestampStr,
+              COALESCE(STG.Status, W.Status) AS engineStatusCode,
+              COALESCE(
+                NULLIF(LTRIM(RTRIM(SR.StationName + CASE WHEN NULLIF(LTRIM(RTRIM(SR.StationDesc)), '') IS NOT NULL THEN ' (' + LTRIM(RTRIM(SR.StationDesc)) + ')' ELSE '' END)), ''),
+                NULLIF(LTRIM(RTRIM(SN.StationName + CASE WHEN NULLIF(LTRIM(RTRIM(SN.StationDesc)), '') IS NOT NULL THEN ' (' + LTRIM(RTRIM(SN.StationDesc)) + ')' ELSE '' END)), ''),
+                CASE WHEN W.KITID IS NOT NULL THEN 'Kit Line (' + LTRIM(RTRIM(W.KITID)) + ')' ELSE NULL END,
+                'Main Assembly Line'
+              ) AS station,
+              COALESCE(OA.UserName, '-') AS userName
+            FROM Prod_Engine_Part_Geneology PG
+            LEFT JOIN Prod_Engine_WIP W ON LTRIM(RTRIM(PG.EngineNo)) = LTRIM(RTRIM(W.EngineNo))
+            LEFT JOIN Prod_EnginePlanExecution PE ON COALESCE(PG.PlanID, W.PlanID) = PE.PlanID
+            LEFT JOIN Config_SKU SKU ON COALESCE(PG.SKUID, W.SKUID, PE.SKUID) = SKU.SKUID
+            LEFT JOIN Config_Line L ON COALESCE(PG.LineID, W.LineID, PE.LineID) = L.LineID
+            LEFT JOIN Config_Station SR ON W.ReEntryStation = SR.StationID AND W.ReEntryStation > 0
+            LEFT JOIN Config_Station SN ON W.NotOkStation = SN.StationID AND W.NotOkStation > 0
+            OUTER APPLY (
+              SELECT TOP 1 PartName
+              FROM Config_PartVariant
+              WHERE LTRIM(RTRIM(PartID)) = LTRIM(RTRIM(PG.PartID))
+            ) PV
+            OUTER APPLY (
+              SELECT TOP 1 EnginePartDesc
+              FROM Config_EnginePart
+              WHERE LTRIM(RTRIM(EnginePartID)) = LTRIM(RTRIM(PG.PartID))
+            ) EP
+            OUTER APPLY (
+              SELECT TOP 1 AreaID
+              FROM Material_BatchWiseQty
+              WHERE LTRIM(RTRIM(BatchID)) = LTRIM(RTRIM(PG.BatchID))
+                AND LTRIM(RTRIM(PartID)) = LTRIM(RTRIM(PG.PartID))
+            ) MB
+            LEFT JOIN Config_StorageArea SA ON MB.AreaID = SA.AreaID
+            OUTER APPLY (
+              SELECT TOP 1 Status, Timestamp
+              FROM Prod_Status_Geneology
+              WHERE LTRIM(RTRIM(EngineNo)) = LTRIM(RTRIM(PG.EngineNo))
+              ORDER BY Timestamp DESC, RowID DESC
+            ) STG
+            OUTER APPLY (
+              SELECT TOP 1 U.UserName
+              FROM Prod_ShiftOperatorAssignment SOA
+              LEFT JOIN Config_User U ON LTRIM(RTRIM(SOA.UserID)) = LTRIM(RTRIM(U.UserID))
+              WHERE SOA.LineID = COALESCE(PG.LineID, W.LineID, PE.LineID)
+                AND PE.ProdDate IS NOT NULL
+                AND SOA.ProdDate = PE.ProdDate
+                AND SOA.ProdShift = PE.ProdShift
+              ORDER BY SOA.UID DESC
+            ) OA
+            WHERE LTRIM(RTRIM(PG.EngineNo)) = @EngineNo OR LTRIM(RTRIM(PG.EngineNo)) LIKE '%' + @EngineNo + '%'
+            ORDER BY LTRIM(RTRIM(PG.EngineNo)) ASC, PG.PlanID ASC, PG.UID ASC
+          `),
+        pool.request()
+          .input('EngineNo', sql.NVarChar(50), searchEngine)
+          .query(`
+            SELECT
+              LTRIM(RTRIM(W.EngineNo)) AS engineNo,
+              W.PlanID AS planId,
+              COALESCE(SKU.SKUName, '-') AS sku,
+              COALESCE(L.LineName, '-') AS line,
+              COALESCE(
+                NULLIF(LTRIM(RTRIM(SR.StationName)), ''),
+                NULLIF(LTRIM(RTRIM(SN.StationName)), ''),
+                CASE WHEN W.KITID IS NOT NULL THEN 'Kit Line (' + LTRIM(RTRIM(W.KITID)) + ')' ELSE NULL END,
+                'Main Assembly Line'
+              ) AS station,
+              COALESCE(STG.Status, W.Status) AS engineStatusCode,
+              CONVERT(VARCHAR(19), COALESCE(STG.Timestamp, W.StartTime), 120) AS timestampStr
+            FROM Prod_Engine_WIP W
+            LEFT JOIN Config_SKU SKU ON W.SKUID = SKU.SKUID
+            LEFT JOIN Config_Line L ON W.LineID = L.LineID
+            LEFT JOIN Config_Station SR ON W.ReEntryStation = SR.StationID AND W.ReEntryStation > 0
+            LEFT JOIN Config_Station SN ON W.NotOkStation = SN.StationID AND W.NotOkStation > 0
+            OUTER APPLY (
+              SELECT TOP 1 Status, Timestamp
+              FROM Prod_Status_Geneology
+              WHERE LTRIM(RTRIM(EngineNo)) = LTRIM(RTRIM(W.EngineNo))
+              ORDER BY Timestamp DESC, RowID DESC
+            ) STG
+            WHERE LTRIM(RTRIM(W.EngineNo)) = @EngineNo OR LTRIM(RTRIM(W.EngineNo)) LIKE '%' + @EngineNo + '%'
+            ORDER BY LTRIM(RTRIM(W.EngineNo)) ASC
+          `)
+      ]);
 
-      const result = await request.query(`
-        SELECT 
-          G.RowID as id,
-          G.EngineNo as engineNo,
-          ISNULL(S.StationName, 'Station') as station,
-          ISNULL(NULLIF(S.StationDesc, ''), S.StationName + ' Assembly Operation') as operation,
-          CONVERT(VARCHAR(8), G.Timestamp, 108) as startTime,
-          CONVERT(VARCHAR(8), DATEADD(minute, 5, G.Timestamp), 108) as endTime,
-          '5m' as duration,
-          ISNULL(U.UserName, 'Line Operator') as operator,
-          CASE WHEN G.Status = 2 OR G.ActivityValue = 'NOK' THEN 'NOK' ELSE 'OK' END as result,
-          CASE 
-            WHEN G.Status = 2 OR G.ActivityValue = 'NOK' THEN 'Torque variance detected - Flagged for rework'
-            WHEN G.ActivityValue LIKE '%Re-torqued%' THEN G.ActivityValue
-            WHEN G.ActivityValue LIKE '%Nm%' THEN 'Torque measured: ' + G.ActivityValue + ' (Pass)'
-            ELSE 'Operation verified & completed'
-          END as remarks
-        FROM Prod_Engine_Geneology G
-        LEFT JOIN Config_Station S ON G.StationID = S.StationID
-        LEFT JOIN Config_User U ON TRY_CAST(G.UserID AS INT) = U.UserID OR G.UserID = CAST(U.UserID AS VARCHAR(50))
-        WHERE G.EngineNo = @EngineNo OR G.EngineNo LIKE '%' + @EngineNo + '%'
-        ORDER BY G.Timestamp ASC
-      `);
+      const stationRows = stationRes.recordset || [];
+      const partRows = partRes.recordset || [];
+      const wipRows = wipRes.recordset || [];
 
-      const table = result.recordset || [];
-      const completedStations = table.filter(t => t.result === 'OK').length;
-      const currentStation = table.length > 0 ? table[table.length - 1].station : 'N/A';
-      const hasNok = table.some(t => t.result === 'NOK');
+      const searchLower = searchEngine.toLowerCase();
+      const hasExactMatch = [...stationRows, ...partRows, ...wipRows].some(
+        r => (r.engineNo || '').toLowerCase() === searchLower
+      );
+      const filterMatch = (rows) => hasExactMatch
+        ? rows.filter(r => (r.engineNo || '').toLowerCase() === searchLower)
+        : rows;
 
-      // Fetch gate status from Prod_Status_Geneology as per Bajaj Pantnagar DB Design
-      let statusDesc = 'In-Process';
-      const statusRes = await pool.request()
-        .input('EngineNo', sql.NVarChar(50), searchEngine)
-        .query(`
-          SELECT TOP 1 Status 
-          FROM Prod_Status_Geneology 
-          WHERE EngineNo = @EngineNo OR EngineNo LIKE '%' + @EngineNo + '%' 
-          ORDER BY Timestamp DESC, RowID DESC
-        `);
+      const filteredStations = filterMatch(stationRows);
+      const filteredParts = filterMatch(partRows);
+      const filteredWips = filterMatch(wipRows);
 
-      if (statusRes.recordset && statusRes.recordset.length > 0) {
-        const statusCode = statusRes.recordset[0].Status;
-        const statusMap = {
-          1: 'Plan (Not Started)',
-          2: 'Kit Started',
-          3: 'Kit Inspected',
-          4: 'Pre-Assembly (Kit on Line)',
-          5: 'Engine In-Process',
-          6: 'Not OK',
-          7: 'Not OK Bypass',
-          8: 'OK Bypass',
-          9: 'Assembly Completed',
-          10: 'Finished Goods (FG)',
-          11: 'Engine Scrapped',
-          12: 'Material Hold',
-          13: 'Material Hold Cleared',
-          14: 'Production Rework',
-          15: 'Rework OK',
-          19: 'IPQC Rework',
-          21: 'Quality Hold (IPQC)',
-          22: 'IPQC Hold Cleared',
-          24: 'FQC Rework',
-          25: 'FG Rework OK',
-          26: 'Final Quality Hold (FQC)',
-          27: 'FQC Hold Cleared',
-          28: 'FG Rejected'
+      const mapPartItem = (p) => {
+        const displayPart = p.partName && p.partName !== p.partId
+          ? `${p.partId} - ${p.partName}`
+          : p.partId;
+        const locParts = [p.storageArea && p.storageArea !== '-' ? p.storageArea : null, p.line && p.line !== '-' ? p.line : null]
+          .filter((v, idx, arr) => v && arr.indexOf(v) === idx);
+        const whereText = locParts.join(' / ');
+        const consumedAt = [whereText || null, p.timestampStr || null]
+          .filter(Boolean)
+          .join(' • ') || '-';
+
+        return {
+          id: p.partRowId,
+          partId: p.partId,
+          partName: p.partName,
+          part: displayPart,
+          batchId: p.batchId || '-',
+          consumedAt,
+          qtyConsumed: p.qtyConsumed
         };
-        statusDesc = statusMap[statusCode] || 'Status ' + statusCode;
-      } else {
-        statusDesc = hasNok ? 'Rework' : (completedStations >= 12 ? 'Completed' : 'In-Process');
+      };
+
+      const partsByEngine = new Map();
+      const partsByEnginePlan = new Map();
+      filteredParts.forEach(p => {
+        const mapped = mapPartItem(p);
+        if (!partsByEngine.has(p.engineNo)) partsByEngine.set(p.engineNo, []);
+        partsByEngine.get(p.engineNo).push(mapped);
+
+        const groupKey = `${p.engineNo}__${p.planId || 'none'}`;
+        if (!partsByEnginePlan.has(groupKey)) {
+          partsByEnginePlan.set(groupKey, {
+            id: `pg-${groupKey}`,
+            engineNo: p.engineNo,
+            plan: p.planId ? `PLAN-${p.planId}` : '-',
+            sku: p.sku || '-',
+            line: p.line || '-',
+            station: p.station || '-',
+            status: statusMap[p.engineStatusCode] || (p.partStatus === 1 ? 'Consumed (OK)' : 'Pending'),
+            user: p.userName || '-',
+            timestamp: p.timestampStr || '-',
+            parts: []
+          });
+        }
+        partsByEnginePlan.get(groupKey).parts.push(mapped);
+      });
+
+      const table = [];
+      const enginesCovered = new Set();
+
+      // 1. Add station-level genealogy rows when Prod_Station_Geneology exists
+      filteredStations.forEach(st => {
+        enginesCovered.add(st.engineNo);
+        table.push({
+          id: `st-${st.id}`,
+          engineNo: st.engineNo,
+          plan: st.planId ? `PLAN-${st.planId}` : '-',
+          sku: st.sku || '-',
+          line: st.line || '-',
+          station: st.station || '-',
+          status: st.statusText || 'OK',
+          user: st.userName || '-',
+          timestamp: st.timestampStr || '-',
+          parts: partsByEngine.get(st.engineNo) || []
+        });
+      });
+
+      // 2. Add plan-grouped part consumption rows for engines without station rows
+      for (const group of partsByEnginePlan.values()) {
+        if (!enginesCovered.has(group.engineNo)) {
+          table.push(group);
+        }
       }
+      for (const group of partsByEnginePlan.values()) {
+        enginesCovered.add(group.engineNo);
+      }
+
+      // 3. Add WIP fallback rows for engines in Prod_Engine_WIP with neither station nor part logs
+      filteredWips.forEach(w => {
+        if (!enginesCovered.has(w.engineNo)) {
+          enginesCovered.add(w.engineNo);
+          table.push({
+            id: `wip-${w.engineNo}`,
+            engineNo: w.engineNo,
+            plan: w.planId ? `PLAN-${w.planId}` : '-',
+            sku: w.sku || '-',
+            line: w.line || '-',
+            station: w.station || '-',
+            status: statusMap[w.engineStatusCode] || 'In-Process',
+            user: '-',
+            timestamp: w.timestampStr || '-',
+            parts: []
+          });
+        }
+      });
 
       return res.json({
         found: table.length > 0,
+        searchEngine,
         availableEngines,
-        kpis: {
-          status: statusDesc,
-          completedStations,
-          currentStation
-        },
         table
       });
     }
@@ -2505,7 +2716,7 @@ app.get('/api/trace/genealogy', async (req, res) => {
     console.error('Genealogy DB error:', err.message);
   }
 
-  res.json({ found: false, table: [], availableEngines: [] });
+  res.json({ found: false, searchEngine, table: [], availableEngines: [] });
 });
 
 app.get('/api/trace/wip', async (req, res) => {

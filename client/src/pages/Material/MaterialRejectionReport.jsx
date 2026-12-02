@@ -79,7 +79,6 @@ export default function MaterialRejectionReport() {
         (r.partName && r.partName.toLowerCase().includes(q)) ||
         (r.vendorName && r.vendorName.toLowerCase().includes(q)) ||
         (r.source && r.source.toLowerCase().includes(q)) ||
-        (r.ediNo && r.ediNo.toLowerCase().includes(q)) ||
         (r.batch && r.batch.toLowerCase().includes(q)) ||
         (r.status && r.status.toLowerCase().includes(q))
     );
@@ -108,13 +107,12 @@ export default function MaterialRejectionReport() {
       {
         name: 'Rejection Detail',
         rows: [
-          ['Part ID', 'Part Name', 'Vendor', 'Source', 'EDI No', 'Batch', 'Qty', 'Status', 'DateTime'],
+          ['Part ID', 'Part Name', 'Vendor', 'Source', 'Batch', 'Qty', 'Status', 'DateTime'],
           ...tableData.map(r => [
             r.partId,
             r.partName,
             r.vendorName,
             r.source,
-            r.ediNo,
             r.batch,
             r.qty,
             r.status,
@@ -159,11 +157,6 @@ export default function MaterialRejectionReport() {
           {val}
         </span>
       )
-    },
-    {
-      header: 'EDI No',
-      accessor: 'ediNo',
-      render: val => <span className="font-mono text-xs font-semibold text-slate-700">{val}</span>
     },
     {
       header: 'Batch',
@@ -436,7 +429,7 @@ export default function MaterialRejectionReport() {
               type="text"
               value={tableSearch}
               onChange={e => setTableSearch(e.target.value)}
-              placeholder="Search part, vendor, EDI, batch..."
+              placeholder="Search part, vendor, batch..."
               className="w-full pl-8 pr-6 py-1 text-xs border border-slate-200 rounded bg-slate-50 focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#0369a1] font-medium"
             />
             {tableSearch && (

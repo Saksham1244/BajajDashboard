@@ -363,7 +363,7 @@ export default function TicketEscalationReport() {
           title="Total Ticket Created" 
           value={dynamicKpis.totalCreated}
           color="blue"
-          sub="Tracked in PPMS"
+          sub="Total Ticket Created"
           period={period}
         />
         <StatCard 
