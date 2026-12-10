@@ -43,3 +43,8 @@ This repository is equipped with the full **gstack** skill suite by Garry Tan. T
 1. **Test-First & Verifiable Evidence**: Before shipping or merging, run test suites and verify outcomes.
 2. **Boil the Ocean**: Complete the entire lake—do not skip edge cases, error states, or responsive viewports.
 3. **Confusion Protocol**: If facing architectural ambiguity or high-risk destructive changes, stop and present trade-offs clearly to the user.
+4. **Learning-First Development Gate (What / Why / Where / How + Pass Check)**:
+   - Before writing or editing code for any development, feature, bugfix, or refactor task:
+     1. **Explain first**: Briefly break down **What** is changing, **Why** that design/approach is needed, **Where** in the codebase (`server`, `client`, `DB`) it lives, and **How** it will work end-to-end.
+     2. **Ask a passing question**: Ask the user 1–3 focused coding/architecture check questions covering the concept, data flow, or implementation choice, and **wait for them to answer and pass**.
+     3. **Coach then build**: If an answer misses the mark, briefly clarify why and ask a follow-up until they understand/pass — **only then develop, verify, and test the code** (and skip blocking pure operational commands like starting servers or `git push`).
