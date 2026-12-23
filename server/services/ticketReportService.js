@@ -281,7 +281,7 @@ async function getEngineHoldDetails(ticketId) {
 /**
  * GET /api/trace/ticket-report/tickets/:ticketId/defects
  */
-async function getDefectDetails(ticketId) {
+ async function getDefectDetails(ticketId) {
   const defects = await ticketReportRepo.fetchDefectLogsByTicketIds([ticketId]);
   return {
     ticketId,
